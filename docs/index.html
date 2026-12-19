@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>server-gate: gated server and database access for AI agents</title>
+<meta name="description" content="Two small open-source gates for AI agents: app-server-gate (named deploy and restart actions, no shell) and db-server-gate (allowed SQL on named PostgreSQL tables and columns, no drops). Deny by default.">
+<style>
+:root{
+  --paper:#f6f4ee; --card:#ffffff; --ink:#161a20; --muted:#5a6370; --line:#dcd8cd;
+  --allow:#17693f; --allow-bg:#e3f2e8; --deny:#a8261d; --deny-bg:#fbe6e3; --gate:#1d3a5f; --code:#10151c; --code-ink:#e8ecf1;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --paper:#11151a; --card:#1a2028; --ink:#eceff3; --muted:#a3adba; --line:#2c3541;
+    --allow:#6fd09a; --allow-bg:#143524; --deny:#ff8f84; --deny-bg:#41201d; --gate:#9cc3f0; --code:#0b0f14; --code-ink:#e8ecf1; }
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+@media (prefers-reduced-motion: reduce){ html{scroll-behavior:auto} *{transition:none!important} }
+body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+a{color:var(--gate)} a:focus-visible,button:focus-visible{outline:3px solid var(--gate);outline-offset:2px}
+.wrap{max-width:1080px;margin:0 auto;padding:0 22px}
+header.top{display:flex;justify-content:space-between;align-items:center;padding:18px 0;gap:16px;flex-wrap:wrap}
+.mark{font-weight:700;letter-spacing:-.01em;display:flex;align-items:center;gap:10px;color:var(--ink);text-decoration:none}
+.mark svg{flex:none}
+nav a{margin-left:18px;text-decoration:none;font-size:15px} nav a:first-child{margin-left:0}
+h1{font-size:clamp(34px,5.4vw,58px);line-height:1.06;letter-spacing:-.025em;margin:44px 0 18px;max-width:17ch}
+h2{font-size:clamp(25px,3.2vw,34px);letter-spacing:-.015em;line-height:1.15;margin:0 0 12px}
+h3{font-size:20px;margin:0 0 6px}
+.lede{font-size:clamp(18px,2vw,21px);color:var(--muted);max-width:60ch;margin:0 0 26px}
+.yes{color:var(--allow)} .no{color:var(--deny)}
+.cta{display:flex;gap:12px;flex-wrap:wrap;margin-bottom:54px}
+.btn{display:inline-block;padding:12px 18px;border-radius:8px;border:1.5px solid var(--ink);color:var(--ink);text-decoration:none;font-weight:600}
+.btn.solid{background:var(--ink);color:var(--paper)}
+section{padding:54px 0;border-top:1px solid var(--line)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:22px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:24px}
+.card p{margin:8px 0 0;color:var(--muted)}
+.card ul{margin:12px 0 0;padding-left:20px} .card li{margin:4px 0}
+.tag{font:600 13px/1 ui-monospace,Menlo,Consolas,monospace;color:var(--gate)}
+pre{background:var(--code);color:var(--code-ink);border-radius:10px;padding:18px;overflow:auto;font:14px/1.55 ui-monospace,Menlo,Consolas,monospace;margin:14px 0 0}
+code{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.92em}
+pre .c{color:#8a96a6} pre .k{color:#9cc3f0} pre .s{color:#b9e3a8}
+/* explainer */
+.explain{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 10px 6px;margin:0 0 26px}
+.explain{overflow-x:auto}
+.explain svg{display:block;width:100%;min-width:620px;height:auto}
+.explain text{font:600 15px system-ui,-apple-system,"Segoe UI",sans-serif;fill:var(--ink)}
+.explain .small{font-weight:500;font-size:13px;fill:var(--muted)}
+.explain .box{fill:var(--paper);stroke:var(--line);stroke-width:1.5}
+.explain .post{fill:var(--ink)}
+.explain .lane{stroke:var(--line);stroke-width:2;stroke-dasharray:4 7}
+.explain .ok{fill:var(--allow)} .explain .bad{fill:var(--deny)}
+.explain .oktext{fill:var(--allow)} .explain .badtext{fill:var(--deny)}
+.pass1{animation:pass 6s linear infinite} .pass2{animation:pass 6s linear infinite 3s}
+.stop1{animation:stop 6s linear infinite 1.5s} .stop2{animation:stop 6s linear infinite 4.5s}
+.bar{animation:bar 6s ease-in-out infinite} .bar2{animation:bar 6s ease-in-out infinite 3s}
+.flash{animation:flash 6s linear infinite 1.5s;opacity:0} .flash2{animation:flash 6s linear infinite 4.5s;opacity:0}
+@keyframes pass{0%{transform:translateX(0);opacity:0}5%{opacity:1}45%{transform:translateX(560px);opacity:1}50%,100%{transform:translateX(560px);opacity:0}}
+@keyframes stop{0%{transform:translateX(0);opacity:0}5%{opacity:1}22%{transform:translateX(262px);opacity:1}26%{transform:translateX(250px)}34%{transform:translateX(250px);opacity:0}100%{transform:translateX(250px);opacity:0}}
+@keyframes bar{0%,12%{transform:translateY(0)}18%,30%{transform:translateY(-26px)}38%,100%{transform:translateY(0)}}
+@keyframes flash{0%,20%{opacity:0}24%,40%{opacity:1}48%,100%{opacity:0}}
+@media (prefers-reduced-motion: reduce){ .pass1,.pass2,.stop1,.stop2,.bar,.bar2,.flash,.flash2{animation:none} .pass1,.pass2{transform:translateX(560px);opacity:1} .stop1,.stop2{transform:translateX(250px);opacity:1} .flash,.flash2{opacity:1} }
+.locks{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:22px}
+.locks .n{font:700 15px/1 ui-monospace,Menlo,Consolas,monospace;color:var(--gate)}
+table{width:100%;border-collapse:collapse;margin-top:18px;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+th,td{text-align:left;padding:12px 14px;border-bottom:1px solid var(--line);vertical-align:top;font-size:15.5px}
+tr:last-child td{border-bottom:0} th{font-size:14px;color:var(--muted);font-weight:600}
+.scroll{overflow-x:auto}
+.limits li{margin:8px 0}
+footer{padding:34px 0 60px;color:var(--muted);font-size:15px;border-top:1px solid var(--line)}
+@media (max-width:800px){ .two,.locks{grid-template-columns:1fr} h1{margin-top:26px} section{padding:40px 0} nav a{margin-left:14px} }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <a class="mark" href="#top" aria-label="server-gate home">
+      <svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true"><rect x="2" y="3" width="6" height="22" rx="1.5" fill="currentColor"/><rect x="20" y="3" width="6" height="22" rx="1.5" fill="currentColor"/><rect x="8" y="12" width="12" height="4" fill="#17693f"/></svg>
+      server-gate
+    </a>
+    <nav aria-label="Sections">
+      <a href="#how">How it works</a><a href="#limits">Limits</a><a href="https://github.com/icedsg/app-server-gate">GitHub</a>
+    </nav>
+  </header>
+
+  <main id="top">
+    <h1><span class="yes">Gated</span> server and database access for AI agents. <span class="no">Denied unless listed.</span></h1>
+    <p class="lede">An agent that can deploy its own work and write to the database is useful. An agent with a shell and a database login can do anything. These two small open-source gates sit in between: you list what each agent may do, and everything you did not list is denied.</p>
+    <div class="cta">
+      <a class="btn solid" href="https://github.com/icedsg/app-server-gate">app-server-gate on GitHub</a>
+      <a class="btn" href="https://github.com/icedsg/db-server-gate">db-server-gate on GitHub</a>
+    </div>
+
+    <figure class="explain" aria-labelledby="ex-cap">
+      <svg viewBox="0 0 900 300" role="img" aria-labelledby="ex-title ex-desc">
+        <title id="ex-title">How the gates work</title>
+        <desc id="ex-desc">Requests travel from an agent to a gate. A listed request passes through to the server or database. A request that is not listed stops at the gate and is denied. Both are written to the audit log.</desc>
+        <!-- agent -->
+        <rect class="box" x="20" y="70" width="150" height="160" rx="12"/>
+        <text x="95" y="145" text-anchor="middle">AI agent</text>
+        <text class="small" x="95" y="168" text-anchor="middle">has a token,</text>
+        <text class="small" x="95" y="186" text-anchor="middle">no shell, no login</text>
+        <!-- lanes -->
+        <line class="lane" x1="170" y1="110" x2="730" y2="110"/>
+        <line class="lane" x1="170" y1="190" x2="730" y2="190"/>
+        <!-- gate -->
+        <rect class="post" x="418" y="40" width="14" height="200" rx="3"/>
+        <rect class="post" x="468" y="40" width="14" height="200" rx="3"/>
+        <g class="bar"><rect class="ok" x="432" y="100" width="36" height="20" rx="3"/></g>
+        <rect class="bad" x="432" y="180" width="36" height="20" rx="3"/>
+        <text x="450" y="28" text-anchor="middle">the gate</text>
+        <text class="small" x="450" y="262" text-anchor="middle">your policy: what is listed passes</text>
+        <text class="small" x="450" y="282" text-anchor="middle">every request goes to the audit log</text>
+        <!-- targets -->
+        <rect class="box" x="730" y="70" width="150" height="70" rx="12"/>
+        <text x="805" y="102" text-anchor="middle">Server</text>
+        <text class="small" x="805" y="122" text-anchor="middle">fixed steps run</text>
+        <rect class="box" x="730" y="160" width="150" height="70" rx="12"/>
+        <text x="805" y="192" text-anchor="middle">PostgreSQL</text>
+        <text class="small" x="805" y="212" text-anchor="middle">narrow role</text>
+        <!-- request labels -->
+        <text class="small oktext" x="182" y="98">ship shop, commit 0123abc</text>
+        <text class="small badtext" x="182" y="216">drop table articles</text>
+        <text class="small oktext" x="500" y="98">allowed</text>
+        <text class="small badtext flash" x="330" y="172">denied</text>
+        <text class="small badtext flash2" x="330" y="172">denied</text>
+        <!-- moving requests -->
+        <circle class="ok pass1" cx="178" cy="110" r="8"/>
+        <circle class="ok pass2" cx="178" cy="110" r="8"/>
+        <circle class="bad stop1" cx="178" cy="190" r="8"/>
+        <circle class="bad stop2" cx="178" cy="190" r="8"/>
+      </svg>
+      <figcaption id="ex-cap" class="small" style="text-align:center;color:var(--muted);font-size:14px;padding:4px 0 8px">A listed request passes and runs. Anything else stops at the gate.</figcaption>
+    </figure>
+
+    <div class="two">
+      <div class="card">
+        <span class="tag">app-server-gate</span>
+        <h3>Deploys and restarts, without a shell</h3>
+        <p>The agent calls named actions like <code>ship</code> or <code>restart</code>. You wrote their steps. It never sends a command.</p>
+        <ul>
+          <li>Parameters are pattern-checked and stay inside one argument</li>
+          <li>One change per project at a time, daily limit per agent</li>
+          <li>Health check, automatic rollback, audit log</li>
+          <li>Python standard library only</li>
+        </ul>
+      </div>
+      <div class="card">
+        <span class="tag">db-server-gate</span>
+        <h3>PostgreSQL work, without the keys to everything</h3>
+        <p>The agent sends SQL. The gate parses it with PostgreSQL's own parser and allows only the statement kinds, tables and columns you listed.</p>
+        <ul>
+          <li>Read public columns; insert, update, create, add</li>
+          <li>No drops, no truncates, no hidden columns, no functions or views</li>
+          <li>Generates matching database roles and drop-blocking triggers</li>
+          <li>Time limit, row cap, audit log</li>
+        </ul>
+      </div>
+    </div>
+
+    <section id="how" aria-labelledby="how-h">
+      <h2 id="how-h">How it works</h2>
+      <p class="lede">An allowlist you can read in a minute, not a blocklist someone can outsmart.</p>
+      <div class="two">
+        <div>
+          <h3>Server actions</h3>
+          <pre><span class="c"># the agent may choose one thing: a commit already on main</span>
+[projects.shop.actions.ship]
+params = { commit = <span class="s">"[0-9a-f]{7,40}"</span> }
+steps = [
+  [<span class="s">"git"</span>, <span class="s">"merge-base"</span>, <span class="s">"--is-ancestor"</span>, <span class="s">"{commit}"</span>, <span class="s">"origin/main"</span>],
+  [<span class="s">"git"</span>, <span class="s">"checkout"</span>, <span class="s">"--detach"</span>, <span class="s">"{commit}"</span>],
+  [<span class="s">"pm2"</span>, <span class="s">"restart"</span>, <span class="s">"shop"</span>],
+]
+rollback = [[<span class="s">"git"</span>, <span class="s">"checkout"</span>, <span class="s">"--detach"</span>, <span class="s">"{previous}"</span>],
+            [<span class="s">"pm2"</span>, <span class="s">"restart"</span>, <span class="s">"shop"</span>]]
+check_health = <span class="k">true</span>
+
+[agents.builder]
+allow = { shop = [<span class="s">"ship"</span>, <span class="s">"status"</span>] }
+daily_limit = 10</pre>
+        </div>
+        <div>
+          <h3>Database work</h3>
+          <pre><span class="c"># read public columns, write content, never drop</span>
+[agents.writer.databases.content]
+role   = <span class="s">"gate_writer"</span>
+select = { articles = [<span class="s">"id"</span>, <span class="s">"slug"</span>, <span class="s">"title"</span>, <span class="s">"body"</span>],
+           lists    = [<span class="s">"*"</span>] }
+insert = [<span class="s">"articles"</span>, <span class="s">"lists"</span>]
+update = { articles = [<span class="s">"title"</span>, <span class="s">"body"</span>] }
+create_table = <span class="s">"^scratch_[a-z0-9_]+$"</span>
+alter_add    = [<span class="s">"articles"</span>]
+create_index = [<span class="s">"articles"</span>]
+
+<span class="c"># then make PostgreSQL enforce the same thing:</span>
+<span class="c"># db-server-gate grants policy.toml content | psql</span></pre>
+        </div>
+      </div>
+
+      <h3 style="margin-top:38px">Three locks on the database, not one</h3>
+      <div class="locks">
+        <div class="card"><span class="n">1 · checker</span><p>Walks the whole parse tree. A node or option it does not know is refused, so new syntax stays denied until someone allows it on purpose.</p></div>
+        <div class="card"><span class="n">2 · role</span><p>Each agent runs as a database role with exactly the policy's grants, column by column. Tested by bypassing the checker.</p></div>
+        <div class="card"><span class="n">3 · triggers</span><p>Event triggers stop gated roles from dropping anything, their own tables included, or creating functions, views and grants.</p></div>
+      </div>
+
+      <div class="scroll">
+      <table>
+        <thead><tr><th scope="col">The agent asks</th><th scope="col">app-server-gate</th><th scope="col">db-server-gate</th></tr></thead>
+        <tbody>
+          <tr><td>Something on the list</td><td class="yes">Runs your fixed steps</td><td class="yes">Runs as the agent's narrow role</td></tr>
+          <tr><td>Something not on the list</td><td class="no">Denied: there is no way to send a command</td><td class="no">Denied by the checker, and again by the database</td></tr>
+          <tr><td>A tricky parameter or statement</td><td class="no">Pattern, no leading <code>-</code>, no control characters</td><td class="no">One statement per call; hidden columns blocked in <code>WHERE</code>, <code>ORDER BY</code>, constraints and indexes too</td></tr>
+          <tr><td>Too much, too fast</td><td>Per-project lock, daily limit</td><td>Time limit, row cap, daily limit</td></tr>
+          <tr><td>It goes wrong</td><td>Health check, automatic rollback</td><td>No drops possible; errors never quote rows</td></tr>
+          <tr><td>Afterwards</td><td colspan="2">Every request in a JSON-lines audit log, denied ones included</td></tr>
+        </tbody>
+      </table>
+      </div>
+    </section>
+
+    <section id="limits" aria-labelledby="limits-h">
+      <h2 id="limits-h">What they do not do</h2>
+      <p class="lede">A gate narrows what can go wrong. It does not make everything safe, and it is better to know where the edges are.</p>
+      <ul class="limits">
+        <li><strong>Your steps are your steps.</strong> If an action builds code the agent chose, the agent chooses what runs. The example only ships commits already on <code>main</code>, so your review still counts.</li>
+        <li><strong>Public is what you say it is.</strong> List a private table under <code>select</code> and the agent can read it.</li>
+        <li><strong>Agents can still write wrong rows</strong> into tables they may write. Keep backups and use the daily limit.</li>
+        <li><strong>Altering existing tables needs the owner's rights</strong> in PostgreSQL, so those two statement kinds lean on the checker and the triggers. Leave them off if that is too much.</li>
+        <li><strong>No TLS, no protection of the gate's own machine.</strong> Bind to localhost or a private network and keep keys, connection strings and the audit log away from agents.</li>
+      </ul>
+    </section>
+
+    <section id="start" aria-labelledby="start-h">
+      <h2 id="start-h">Start in five minutes</h2>
+      <div class="two">
+        <div><pre>pip install git+https://github.com/icedsg/app-server-gate
+app-server-gate token                    <span class="c"># a token and its hash</span>
+app-server-gate check policy.toml
+app-server-gate explain policy.toml builder shop ship commit=0123abc
+app-server-gate serve policy.toml</pre></div>
+        <div><pre>pip install git+https://github.com/icedsg/db-server-gate
+db-server-gate check policy.toml
+db-server-gate explain policy.toml writer content "select …"
+db-server-gate grants policy.toml content | psql "$ADMIN_DSN"
+db-server-gate serve policy.toml</pre></div>
+      </div>
+      <p style="margin-top:22px">Both are MIT licensed, Python 3.11+. Found a request that gets through and should not? Open an issue with the request and the policy.</p>
+    </section>
+  </main>
+
+  <footer>server-gate · <a href="https://github.com/icedsg/app-server-gate">app-server-gate</a> · <a href="https://github.com/icedsg/db-server-gate">db-server-gate</a> · MIT</footer>
+</div>
+
+</body>
+</html>

@@ -1,0 +1,37 @@
+# db-server-gate example policy. Everything not written here is denied.
+# Check it:        db-server-gate check examples/policy.toml
+# Try a statement: db-server-gate explain examples/policy.toml writer content "select id, slug from articles"
+# Database side:   db-server-gate grants examples/policy.toml content   (roles, grants, guards; run as a superuser)
+
+[gate]
+audit_log = "audit.jsonl"
+statement_timeout_ms = 5000        # every statement, enforced by PostgreSQL
+max_rows = 500                     # rows returned to the agent per SELECT
+
+[databases.content]
+dsn_env = "CONTENT_DSN"            # the connection string lives in this environment variable, never here
+schema = "public"
+ddl_role = "gate_ddl"              # runs checked ALTER TABLE ... ADD and CREATE INDEX on existing tables
+
+# Make a token:  db-server-gate token      (this example hash is the token "change-me")
+[agents.writer]
+token_sha256 = "e2186dbdb1bb4193608605e84f33208765b5693b55edd4f730a719a100eeea6f"
+daily_limit = 200                  # changing statements per UTC day
+
+[agents.writer.databases.content]
+role = "gate_writer"               # the database role that carries exactly these grants
+
+# Read: only public data. Name the columns when a table also holds private ones.
+select = { articles = ["id", "slug", "title", "body", "published_at"], lists = ["*"], list_items = ["*"] }
+
+# Write
+insert = ["articles", "lists", "list_items"]
+update = { articles = ["title", "body"] }      # columns it may set; UPDATE always needs a WHERE
+# delete = ["list_items"]                      # off unless you list tables here
+
+# Structure
+create_table = "^scratch_[a-z0-9_]+$"         # it may create tables with this prefix, and owns them
+alter_add = ["articles"]                       # ADD COLUMN / ADD CONSTRAINT only
+create_index = ["articles", "list_items"]
+
+# functions = ["regexp_replace"]               # extra functions beyond the built-in safe list
