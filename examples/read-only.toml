@@ -1,0 +1,32 @@
+# db-server-gate example: agents that only read. A reporting agent sees order totals and product names but never
+# customer details; a second agent reads the public catalog through its own login instead of SET ROLE.
+# Check it:        db-server-gate check examples/read-only.toml
+# Try a statement: db-server-gate explain examples/read-only.toml reporter shop "select product_id, sum(total) from orders group by product_id"
+# Database side:   db-server-gate grants examples/read-only.toml shop
+
+[gate]
+audit_log = "audit.jsonl"
+statement_timeout_ms = 3000        # reports that run longer are stopped by PostgreSQL
+max_rows = 200
+
+[databases.shop]
+dsn_env = "SHOP_DSN"               # the gate's own login; the connection string never goes in the policy
+schema = "public"
+
+# Make a token:  db-server-gate token      (this example hash is the token "change-me-reporter")
+[agents.reporter]
+token_sha256 = "3d29fc9f45116b2c92b3da3d4c6da6ca90718f2da65593e3da8c4d1d8b5748bf"
+
+[agents.reporter.databases.shop]
+role = "gate_reporter"
+# Columns, not whole tables: orders also holds the customer's address and email, customers is not listed at all.
+select = { orders = ["id", "product_id", "quantity", "total", "created_at"], products = ["id", "name", "price"] }
+# Nothing else: no insert, update, delete, create or alter, so every changing statement is denied.
+
+[agents.catalog]                   # token "change-me-catalog"
+token_sha256 = "894ef8aea99779767f7962726a2ccbe1b0bce4f27e3bd097f3d450c1ad086da6"
+
+[agents.catalog.databases.shop]
+role = "gate_catalog"
+dsn_env = "SHOP_CATALOG_DSN"       # a login of role gate_catalog, used in place of SET ROLE
+select = { products = ["*"], categories = ["*"] }

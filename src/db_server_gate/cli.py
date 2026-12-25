@@ -1,4 +1,4 @@
-"""Command line: check a policy, test a statement against it, print the grants for the database, serve the API."""
+"""Command line: check a policy, test a statement against it, print the grants for the database, serve the API or MCP."""
 from __future__ import annotations
 
 import argparse
@@ -29,6 +29,9 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("serve", help="serve the HTTP API")
     p.add_argument("policy"), p.add_argument("--host", default="127.0.0.1"), p.add_argument("--port", type=int, default=8792)
     sub.add_parser("token", help="make a new token and print it once with its sha256 for the policy")
+    p = sub.add_parser("mcp", help="MCP server on stdio for an agent, a client of a running gate; "
+                                   "the token is read from DB_SERVER_GATE_TOKEN")
+    p.add_argument("--url", default="http://127.0.0.1:8792", help="the gate's HTTP API (default %(default)s)")
     args = ap.parse_args(argv)
 
     if args.cmd == "token":
@@ -36,6 +39,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"token (give it to the agent, shown once): {token}")
         print(f'token_sha256 = "{hashlib.sha256(token.encode()).hexdigest()}"')
         return 0
+    if args.cmd == "mcp":
+        from .mcp import main_mcp
+        return main_mcp(args.url)
     try:
         policy = load(args.policy)
     except (PolicyError, OSError) as e:

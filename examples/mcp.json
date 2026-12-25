@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "db-server-gate": {
+      "command": "db-server-gate",
+      "args": ["mcp", "--url", "http://10.0.0.5:8792"],
+      "env": { "DB_SERVER_GATE_TOKEN": "the agent's token" }
+    }
+  }
+}

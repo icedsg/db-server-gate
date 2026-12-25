@@ -124,6 +124,34 @@ curl -s http://127.0.0.1:8792/v1/query    -H "Authorization: Bearer $TOKEN" \
 `/v1/describe` returns the structure of the tables in the agent's grant (columns, types, defaults, and which
 columns it may read). It never returns rows.
 
+## Use it from an MCP client
+
+If the agent's client speaks the Model Context Protocol, give it the gate as three tools instead of curl calls:
+`allowed` (what its token may do), `describe` (table structure, never rows) and `query` (one statement).
+`db-server-gate mcp` is a small stdio server that calls a running gate's HTTP API; it never loads a policy or opens
+a database connection itself, so the agent's machine holds no policy, connection string or audit log. Add it to
+the client's MCP settings (see [examples/mcp.json](examples/mcp.json)):
+
+```json
+{
+  "mcpServers": {
+    "db-server-gate": {
+      "command": "db-server-gate",
+      "args": ["mcp", "--url", "http://10.0.0.5:8792"],
+      "env": { "DB_SERVER_GATE_TOKEN": "the agent's token" }
+    }
+  }
+}
+```
+
+A refused or failed statement comes back as a tool error with the gate's result as its text, so the agent sees
+the reason (`denied: reading column 'author_email' of 'articles' is not allowed`) and can write a better one.
+
+More example policies: [examples/read-only.toml](examples/read-only.toml) (a reporting agent that reads chosen
+columns only, and one that reads through its own login) and [examples/collector.toml](examples/collector.toml)
+(an agent that inserts what it finds, fixes text and status with a `WHERE`, keeps its own scratch tables and never
+deletes).
+
 ## The policy file
 
 One TOML file. Unknown keys are an error, so a typo never silently widens anything.
@@ -193,7 +221,8 @@ git clone https://github.com/icedsg/db-server-gate && cd db-server-gate
 pip install -e ".[dev]" && pytest
 ```
 
-The checker tests are a long list of statements that must pass and a longer one that must not. To run the
+The checker tests are a long list of statements that must pass and a longer one that must not; others cover the
+gate, the HTTP API, the MCP server and every example policy. To run the
 integration tests against a real PostgreSQL:
 
 ```bash

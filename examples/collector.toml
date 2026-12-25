@@ -1,0 +1,26 @@
+# db-server-gate example: an agent that collects rows. It adds what it finds, fixes the rows' text and status, keeps
+# its own scratch tables, and cannot read or change anything else. Deleting stays off.
+# Check it:        db-server-gate check examples/collector.toml
+# Try a statement: db-server-gate explain examples/collector.toml collector research "insert into findings (url, title) values ('https://example.com', 'Example')"
+# Database side:   db-server-gate grants examples/collector.toml research
+
+[gate]
+audit_log = "audit.jsonl"
+statement_timeout_ms = 5000
+max_rows = 500
+
+[databases.research]
+dsn_env = "RESEARCH_DSN"
+schema = "public"
+
+# Make a token:  db-server-gate token      (this example hash is the token "change-me-collector")
+[agents.collector]
+token_sha256 = "7d8df537805cbc00897b1ab4e47fdd8532ab8b2064c7257faee12c22cb644df2"
+daily_limit = 1000                 # inserts and updates per UTC day; reads are not counted
+
+[agents.collector.databases.research]
+role = "gate_collector"
+select = { findings = ["id", "url", "title", "status", "found_at"], sources = ["id", "name", "url"] }
+insert = ["findings"]
+update = { findings = ["title", "status"] }    # always with a WHERE; the url and id it wrote stay as they are
+create_table = "^collector_[a-z0-9_]+$"        # its own working tables, which it owns and may read and fill
