@@ -9,6 +9,7 @@ import pytest
 
 from db_server_gate import load, render
 from db_server_gate.cli import main
+from db_server_gate.gate import DESCRIBE_SQL
 from db_server_gate.mcp import Client, serve_stdio
 from db_server_gate.server import serve
 
@@ -86,10 +87,7 @@ def test_mcp_tools_go_through_the_gate(gate_url):
     for a in answers[3:7]:
         assert result_body(a)["status"] == "denied" and a["result"]["isError"]
     assert all(a["result"]["isError"] for a in answers[7:])
-    assert statements(log) == ["select id, slug from articles",
-                               "SELECT table_name, column_name, data_type, is_nullable, column_default "
-                               "FROM information_schema.columns WHERE table_schema = %s "
-                               "ORDER BY table_name, ordinal_position"]
+    assert statements(log) == ["select id, slug from articles", DESCRIBE_SQL]
     assert [a["status"] for a in audit(tmp_path)].count("denied") == 4   # malformed calls never reach the gate
 
 

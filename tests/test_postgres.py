@@ -156,3 +156,29 @@ def test_the_audit_has_every_call_and_no_row_data(gate, tmp_path):
     assert rows[2]["rowcount"] == 1
     text = (tmp_path / "audit.jsonl").read_text(encoding="utf-8")
     assert "secret@example.com" not in text and '"first"' not in text
+
+
+def test_through_a_login_with_no_rights_of_its_own(gate, tmp_path):
+    """The deployment shape: the gate's login is NOINHERIT with no grants and reaches its rights only by SET ROLE.
+    Describe used to read information_schema, which shows such a login nothing, so it came back empty."""
+    import psycopg
+    with psycopg.connect(DSN, autocommit=True) as conn:
+        conn.execute("DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'gate_test_login') THEN "
+                     "CREATE ROLE gate_test_login NOLOGIN NOINHERIT; END IF; END $$")
+        conn.execute("GRANT gate_writer, gate_ddl TO gate_test_login")
+
+    def as_login(dsn):
+        c = psycopg.connect(dsn, autocommit=True)
+        c.execute("SET SESSION AUTHORIZATION gate_test_login")
+        return c
+
+    d = doc(delete=["lists"])
+    d["gate"] = {"audit_log": str(tmp_path / "audit.jsonl")}
+    g = Gate(parse(d), connect=as_login, env={"CONTENT_DSN": DSN})
+    out = g.describe(TOKEN, "content")
+    assert out["ok"] and "articles" in out["structure"] and "users" not in out["structure"]
+    cols = {c["column"]: c for c in out["structure"]["articles"]}
+    assert cols["slug"]["readable"] and not cols["author_email"]["readable"]   # hidden columns: names only
+    assert cols["id"]["nullable"] is False and "nextval" in (cols["id"]["default"] or "")
+    assert g.query(TOKEN, "content", "select slug from articles where id = 1")["rows"] == [["first"]]
+    assert g.query(TOKEN, "content", "select author_email from articles")["status"] == "denied"

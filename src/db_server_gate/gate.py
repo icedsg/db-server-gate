@@ -14,6 +14,19 @@ from .check import CHANGE, DDL, Denied, check
 from .policy import ALL, Agent, Grant, Policy
 
 
+# Table structure from the catalog, not information_schema: information_schema lists only the columns the connecting
+# role holds privileges on, and the gate's own login is meant to hold none (it reaches its rights by SET ROLE), so a
+# describe through such a login came back empty. pg_catalog shows structure to every role; rows are never read.
+DESCRIBE_SQL = ("SELECT c.relname, a.attname, format_type(a.atttypid, a.atttypmod), "
+                "CASE WHEN a.attnotnull THEN 'NO' ELSE 'YES' END, pg_get_expr(d.adbin, d.adrelid) "
+                "FROM pg_catalog.pg_attribute a "
+                "JOIN pg_catalog.pg_class c ON c.oid = a.attrelid "
+                "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
+                "LEFT JOIN pg_catalog.pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum "
+                "WHERE n.nspname = %s AND c.relkind IN ('r', 'p', 'v', 'm', 'f') AND a.attnum > 0 "
+                "AND NOT a.attisdropped ORDER BY c.relname, a.attnum")
+
+
 def _connect(dsn: str):
     import psycopg
     return psycopg.connect(dsn, autocommit=True)
@@ -111,9 +124,7 @@ class Gate:
             conn = self.connect(dsn)
             try:
                 with conn.cursor() as cur:
-                    cur.execute("SELECT table_name, column_name, data_type, is_nullable, column_default "
-                                "FROM information_schema.columns WHERE table_schema = %s "
-                                "ORDER BY table_name, ordinal_position", (db.schema,))
+                    cur.execute(DESCRIBE_SQL, (db.schema,))
                     found = cur.fetchall()
             finally:
                 conn.close()

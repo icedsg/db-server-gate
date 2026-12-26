@@ -25,7 +25,7 @@ class FakeCursor:
         if self.conn.fail and not sql.startswith("SET"):
             raise self.conn.fail
         if sql.lstrip().lower().startswith("select"):
-            if "information_schema" in sql:
+            if "pg_attribute" in sql:
                 self._rows = [("articles", "id", "integer", "NO", None), ("articles", "author_email", "text", "YES", None),
                               ("users", "email", "text", "NO", None), ("scratch_notes", "body", "text", "YES", None)]
             else:
