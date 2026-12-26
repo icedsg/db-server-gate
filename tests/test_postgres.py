@@ -111,3 +111,48 @@ def test_an_admin_can_still_drop(gate):
 def test_error_detail_with_row_data_is_not_returned(gate):
     out = q(gate, "insert into articles (slug) values ('first')")
     assert out["status"] == "error" and "23505" in out["reason"] and "first" not in out["reason"]
+
+
+def tight_gate(tmp_path, **settings):
+    d = doc(delete=["lists"])
+    d["gate"] = {"audit_log": str(tmp_path / "audit.jsonl"), **settings}
+    return Gate(parse(d), env={"CONTENT_DSN": DSN})
+
+
+def test_the_row_cap_holds_on_a_real_result(gate, tmp_path):
+    for name in ("a", "b", "c", "d"):
+        assert q(gate, f"insert into lists (article_id, name, kind) values (1, '{name}', 'cap')")["ok"]
+    out = tight_gate(tmp_path, max_rows=2).query(TOKEN, "content", "select name from lists where kind = 'cap'")
+    assert out["ok"] and len(out["rows"]) == 2 and out["truncated"] is True
+    out = tight_gate(tmp_path, max_rows=4).query(TOKEN, "content", "select name from lists where kind = 'cap'")
+    assert len(out["rows"]) == 4 and out["truncated"] is False
+
+
+def test_a_held_lock_ends_at_the_time_limit(gate, tmp_path):
+    import time
+    import psycopg
+    tight = tight_gate(tmp_path, statement_timeout_ms=300)
+    with psycopg.connect(DSN) as holder:
+        holder.execute("LOCK TABLE articles IN ACCESS EXCLUSIVE MODE")
+        started = time.monotonic()
+        out = tight.query(TOKEN, "content", "select id from articles")
+        waited = time.monotonic() - started
+        holder.rollback()
+    # the two limits are equal, so either one may end the wait: statement timeout or lock not available
+    assert out["status"] == "error" and ("57014" in out["reason"] or "55P03" in out["reason"]), out
+    assert waited < 3, waited
+    assert tight.query(TOKEN, "content", "select id from articles where id = 1")["rows"] == [[1]]
+
+
+def test_the_audit_has_every_call_and_no_row_data(gate, tmp_path):
+    import json
+    audited = tight_gate(tmp_path)
+    audited.query(TOKEN, "content", "select id, slug from articles where id = 1")
+    audited.query(TOKEN, "content", "select email from users")
+    audited.query(TOKEN, "content", "insert into lists (article_id, name, kind) values (1, 'audited', 'audit')")
+    rows = [json.loads(line) for line in (tmp_path / "audit.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert [(r["kind"], r["status"], r["counted"]) for r in rows] == [
+        ("select", "done", False), ("", "denied", False), ("insert", "done", True)]
+    assert rows[2]["rowcount"] == 1
+    text = (tmp_path / "audit.jsonl").read_text(encoding="utf-8")
+    assert "secret@example.com" not in text and '"first"' not in text
